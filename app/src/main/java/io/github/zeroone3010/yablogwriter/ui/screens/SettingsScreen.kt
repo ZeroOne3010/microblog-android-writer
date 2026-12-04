@@ -26,6 +26,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import io.github.zeroone3010.yablogwriter.BuildConfig
 import io.github.zeroone3010.yablogwriter.domain.AppTheme
@@ -35,6 +37,20 @@ import io.github.zeroone3010.yablogwriter.ui.AppViewModel
 import java.time.Instant
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
+
+// Add new releases at the top.
+private val changelog = listOf(
+    "0.1.2" to listOf(
+        "View release notes in Settings"
+    ),
+    "0.1.1" to listOf(
+        "Signed updates preserve app data",
+        "Paste copied links as Markdown",
+        "Format text from editor menu",
+        "Fix publishing edits to posts",
+        "Keep keyboard clear of editor"
+    )
+)
 
 @Composable
 fun SettingsScreen(
@@ -153,6 +169,21 @@ fun SettingsScreen(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
+            }
+
+            SettingsSection("Changelog") {
+                for ((version, changes) in changelog) {
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(
+                            text = version,
+                            style = MaterialTheme.typography.titleSmall,
+                            modifier = Modifier.semantics { heading() }
+                        )
+                        for (change in changes) {
+                            Text("• $change", style = MaterialTheme.typography.bodyMedium)
+                        }
+                    }
+                }
             }
 
             val buildTime = formatBuildTime(BuildConfig.BUILD_TIME_UTC)
