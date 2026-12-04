@@ -96,6 +96,10 @@ jobs:
         if: steps.release.outputs.needed == 'true'
         run: gradle wrapper --gradle-version 8.7 --no-validate-url
 
+      - name: Set up APK verifier
+        if: steps.release.outputs.needed == 'true'
+        run: sdkmanager 'build-tools;35.0.0'
+
       - name: Build and verify signed APK
         if: steps.release.outputs.needed == 'true'
         shell: bash
@@ -121,11 +125,11 @@ jobs:
           fi
           bash ./gradlew --no-daemon assembleRelease
           apk=app/build/outputs/apk/release/app-release.apk
-          apksigner=$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -n 1)
-          fingerprint=$("$apksigner" verify --print-certs "$apk" |
-            awk '/^Signer .*certificate SHA-256 digest:/ {print tolower($NF)}')
+          cert_report=$("$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --print-certs "$apk")
+          fingerprint=$(awk '/^Signer #1 certificate SHA-256 digest:/ {print tolower($NF)}' <<< "$cert_report")
           if [[ "$fingerprint" != "$EXPECTED_CERTIFICATE" ]]; then
             echo 'The APK certificate does not match the configured release certificate.' >&2
+            printf '%s\n' "$cert_report" >&2
             exit 1
           fi
           cp "$apk" "Yet-Another-Blog-Writer-$RELEASE_TAG.apk"
