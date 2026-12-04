@@ -3,10 +3,16 @@ name: Build Android APK
 on:
   push:
     branches: [ main ]
+  workflow_dispatch:
+
+permissions:
+  contents: read
 
 jobs:
   build:
     runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.name }}
 
     steps:
       - name: Checkout
@@ -33,17 +39,103 @@ jobs:
       - name: Build debug APK
         run: ./gradlew --no-daemon assembleDebug
 
+      - name: Read APK version
+        id: version
+        shell: bash
+        run: |
+          version=$(jq -er '.elements[0].versionName' app/build/outputs/apk/debug/output-metadata.json)
+          if [[ ! "$version" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
+            echo 'Expected a version such as 0.1.1.' >&2
+            exit 1
+          fi
+          echo "name=$version" >> "$GITHUB_OUTPUT"
+
       - name: Upload debug APK artifact
         uses: actions/upload-artifact@v4
         with:
           name: microblog-writer-debug-apk
           path: app/build/outputs/apk/debug/*.apk
 
-      # - name: Build release APK (unsigned unless signing configured)
-      #   run: ./gradlew --no-daemon assembleRelease
-      #
-      # - name: Upload release APK artifact
-      #   uses: actions/upload-artifact@v4
-      #   with:
-      #     name: microblog-writer-release-apk
-      #     path: app/build/outputs/apk/release/*.apk
+  release:
+    if: github.ref == 'refs/heads/main'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    concurrency: android-release-${{ needs.build.outputs.version }}
+    env:
+      RELEASE_TAG: v${{ needs.build.outputs.version }}
+    steps:
+      - name: Check whether this version is already published
+        id: release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          published=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
+            --jq ".[] | select(.tag_name == \"$RELEASE_TAG\" and .draft == false) | .id")
+          if [[ -n "$published" ]]; then
+            echo "$RELEASE_TAG is already published."
+          else
+            echo 'needed=true' >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/checkout@v4
+        if: steps.release.outputs.needed == 'true'
+
+      - uses: actions/setup-java@v4
+        if: steps.release.outputs.needed == 'true'
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: gradle/actions/setup-gradle@v4
+        if: steps.release.outputs.needed == 'true'
+
+      - name: Generate Gradle wrapper
+        if: steps.release.outputs.needed == 'true'
+        run: gradle wrapper --gradle-version 8.7 --no-validate-url
+
+      - name: Build and verify signed APK
+        if: steps.release.outputs.needed == 'true'
+        shell: bash
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          YABW_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          EXPECTED_CERTIFICATE: ${{ vars.ANDROID_SIGNING_CERT_SHA256 }}
+        run: |
+          if [[ -z "$KEYSTORE_BASE64" || -z "$YABW_KEYSTORE_PASSWORD" || ! "$EXPECTED_CERTIFICATE" =~ ^[0-9a-f]{64}$ ]]; then
+            echo 'Set ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD and ANDROID_SIGNING_CERT_SHA256 in GitHub Actions settings.' >&2
+            exit 1
+          fi
+          umask 077
+          export YABW_KEYSTORE="$RUNNER_TEMP/yablogwriter.p12"
+          trap 'rm -f "$YABW_KEYSTORE"' EXIT
+          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$YABW_KEYSTORE"
+          unset KEYSTORE_BASE64
+          bash ./gradlew --no-daemon assembleRelease
+          apk=app/build/outputs/apk/release/app-release.apk
+          apksigner=$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -n 1)
+          fingerprint=$("$apksigner" verify --print-certs "$apk" |
+            awk '/^Signer #1 certificate SHA-256 digest:/ {print $NF}')
+          if [[ "$fingerprint" != "$EXPECTED_CERTIFICATE" ]]; then
+            echo 'The APK certificate does not match the configured release certificate.' >&2
+            exit 1
+          fi
+          cp "$apk" "Yet-Another-Blog-Writer-$RELEASE_TAG.apk"
+
+      - name: Publish to GitHub Releases
+        if: steps.release.outputs.needed == 'true'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          ref="refs/tags/$RELEASE_TAG"
+          tagged_commit=$(git ls-remote --tags --sort=refname origin "$ref" "${ref}^{}" | awk 'END {print $1}')
+          if [[ -z "$tagged_commit" ]]; then
+            git push origin "$GITHUB_SHA:$ref"
+          elif [[ "$tagged_commit" != "$GITHUB_SHA" ]]; then
+            echo "$RELEASE_TAG already points to a different commit." >&2
+            exit 1
+          fi
+          gh release create "$RELEASE_TAG" "Yet-Another-Blog-Writer-$RELEASE_TAG.apk" --verify-tag --generate-notes

@@ -17,6 +17,8 @@ val gitCommitShort = runCatching {
 }.getOrDefault("unknown")
 
 val buildTimeUtc = Instant.now().toString()
+val releaseKeystore = providers.environmentVariable("YABW_KEYSTORE")
+val releaseKeystorePassword = providers.environmentVariable("YABW_KEYSTORE_PASSWORD")
 
 android {
     namespace = "io.github.zeroone3010.yablogwriter"
@@ -28,14 +30,27 @@ android {
         buildConfigField("String", "GIT_COMMIT_SHORT", "\"$gitCommitShort\"")
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = 2
+        versionName = "0.1.1"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
+    signingConfigs {
+        if (releaseKeystore.isPresent) {
+            create("release") {
+                storeFile = file(releaseKeystore.get())
+                storeType = "PKCS12"
+                storePassword = releaseKeystorePassword.get()
+                keyAlias = "yablogwriter"
+                keyPassword = releaseKeystorePassword.get()
+            }
+        }
+    }
+
     buildTypes {
         release {
+            signingConfig = signingConfigs.findByName("release")
             isMinifyEnabled = false
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),

@@ -20,5 +20,19 @@ Publishing is done through Micro.blog's Micropub support. Configure your Micropu
 ./gradlew assembleDebug
 ```
 
+## Publish a signed APK
+
+Set the repository's Actions secrets `ANDROID_KEYSTORE_BASE64` and
+`ANDROID_KEYSTORE_PASSWORD`, and its Actions variable
+`ANDROID_SIGNING_CERT_SHA256` to the lowercase SHA-256 fingerprint of the
+signing certificate. Use a PKCS#12 keystore with the alias `yablogwriter` and
+the same password for the key and keystore.
+
+For each release, increase both `versionName` and `versionCode` in
+`app/build.gradle.kts` and push to `main`. After lint and tests pass, Actions
+signs the APK, verifies its certificate, and publishes it to GitHub Releases.
+An already published version is skipped. Install the APK from Releases for
+in-place updates signed with the same key.
+
 ---
 ✨ Made with vibes ✨
