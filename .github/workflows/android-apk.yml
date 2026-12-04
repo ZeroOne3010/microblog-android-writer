@@ -98,7 +98,11 @@ jobs:
 
       - name: Set up APK verifier
         if: steps.release.outputs.needed == 'true'
-        run: sdkmanager 'build-tools;35.0.0'
+        shell: bash
+        run: |
+          if [[ ! -x "$ANDROID_HOME/build-tools/35.0.0/apksigner" ]]; then
+            "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'build-tools;35.0.0'
+          fi
 
       - name: Build and verify signed APK
         if: steps.release.outputs.needed == 'true'
