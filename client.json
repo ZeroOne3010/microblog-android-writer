@@ -1,0 +1,9 @@
+{
+  "client_id": "https://raw.githubusercontent.com/ZeroOne3010/microblog-android-writer/main/client.json",
+  "client_name": "Yet Another Blog Writer",
+  "client_uri": "https://github.com/ZeroOne3010/microblog-android-writer",
+  "logo_uri": "https://raw.githubusercontent.com/ZeroOne3010/microblog-android-writer/main/yablogwriter.png",
+  "redirect_uris": [
+    "yablogwriter://auth/callback"
+  ]
+}

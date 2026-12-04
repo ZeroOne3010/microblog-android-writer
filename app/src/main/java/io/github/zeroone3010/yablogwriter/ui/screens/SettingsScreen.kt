@@ -40,6 +40,9 @@ import java.time.format.DateTimeFormatter
 
 // Add new releases at the top.
 private val changelog = listOf(
+    "0.1.3" to listOf(
+        "Fix Micro.blog sign-in"
+    ),
     "0.1.2" to listOf(
         "View release notes in Settings"
     ),

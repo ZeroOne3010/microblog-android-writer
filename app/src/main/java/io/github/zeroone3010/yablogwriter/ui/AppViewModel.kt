@@ -69,8 +69,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     fun beginSignIn(me: String, openUrl: (String) -> Unit) {
         val normalizedMe = normalizeMe(me)
-        val clientId = "https://micro.blog/apps"
-        val redirectUri = "microblogwriter://auth/callback"
+        val clientId = "https://raw.githubusercontent.com/ZeroOne3010/microblog-android-writer/main/client.json"
+        val redirectUri = "yablogwriter://auth/callback"
         val config = AuthConfig(
             clientId = clientId,
             redirectUri = redirectUri,
@@ -113,7 +113,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun handleAuthRedirect(uri: Uri?) {
-        if (uri == null || uri.scheme != "microblogwriter" || uri.host != "auth") return
+        if (uri == null || uri.scheme != "yablogwriter" || uri.host != "auth" || uri.path != "/callback") return
         val code = uri.getQueryParameter("code") ?: return
         val state = uri.getQueryParameter("state") ?: ""
         val session = pendingAuthSession ?: authRepo.loadPendingAuth()

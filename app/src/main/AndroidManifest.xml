@@ -35,8 +35,8 @@
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data
                     android:host="auth"
-                    android:pathPrefix="/callback"
-                    android:scheme="microblogwriter" />
+                    android:path="/callback"
+                    android:scheme="yablogwriter" />
             </intent-filter>
         </activity>
     </application>
