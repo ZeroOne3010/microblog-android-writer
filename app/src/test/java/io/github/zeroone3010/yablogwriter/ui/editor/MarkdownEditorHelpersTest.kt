@@ -8,6 +8,45 @@ import org.junit.Test
 class MarkdownEditorHelpersTest {
 
     @Test
+    fun `youtubeEmbedHtml accepts common video URL formats`() {
+        val id = "vEioDeOiqEs"
+        val links = listOf(
+            "https://youtu.be/$id?si=tracking",
+            "https://www.youtube.com/watch?feature=share&v=$id",
+            "https://m.youtube.com/watch?v=$id",
+            "https://www.youtube.com/shorts/$id",
+            "https://www.youtube.com/live/$id",
+            "https://www.youtube-nocookie.com/embed/$id"
+        )
+        links.forEach { link ->
+            val html = youtubeEmbedHtml(link) ?: error("No embed for $link")
+            assertTrue(html.contains("src=\"https://www.youtube.com/embed/$id\""))
+            assertTrue(html.contains("width=\"640\" height=\"360\""))
+            assertTrue(html.contains("allowfullscreen"))
+        }
+    }
+
+    @Test
+    fun `youtubeEmbedHtml rejects non-video URLs and malformed IDs`() {
+        listOf(
+            "https://youtube.com.example.org/watch?v=vEioDeOiqEs",
+            "https://www.youtube.com/playlist?list=PLabc",
+            "https://youtu.be/short",
+            "https://youtu.be/vEioDeOiqEs/extra",
+            "https://youtu.be/vEioDeOiqEs more text",
+            "https://example.org",
+            "ftp://youtu.be/vEioDeOiqEs"
+        ).forEach { assertEquals(null, youtubeEmbedHtml(it)) }
+    }
+
+    @Test
+    fun `insertYoutubeEmbed separates iframe from surrounding paragraphs`() {
+        val mutation = insertYoutubeEmbed("BeforeAfter", 6, "<iframe></iframe>")
+        assertEquals("Before\n\n<iframe></iframe>\n\nAfter", mutation.text)
+        assertEquals("Before\n\n<iframe></iframe>\n\n".length, mutation.selectionStart)
+    }
+
+    @Test
     fun `isValidHttpUrl accepts http and https only`() {
         assertTrue(isValidHttpUrl("https://example.com/path"))
         assertTrue(isValidHttpUrl("http://example.com"))

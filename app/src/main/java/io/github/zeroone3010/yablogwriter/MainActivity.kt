@@ -6,6 +6,7 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -198,7 +199,7 @@ fun MicroblogWriterApp(
                 }
             }
         ) { padding ->
-            NavHost(navController = navController, startDestination = ROUTE_DRAFTS, modifier = Modifier.padding(padding)) {
+            NavHost(navController = navController, startDestination = ROUTE_DRAFTS, modifier = Modifier.padding(padding).consumeWindowInsets(padding)) {
                 composable(ROUTE_DRAFTS) {
                     DraftsScreen(
                         uiState = uiState,

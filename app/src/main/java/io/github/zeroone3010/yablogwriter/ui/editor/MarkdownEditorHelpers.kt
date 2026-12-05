@@ -344,3 +344,43 @@ fun replaceMarkdownImageAltText(text: String, match: MarkdownImageMatch, newAltT
     val cursor = match.rangeStart + replacement.length
     return EditorMutation(newText, cursor)
 }
+
+/** Accept only actual YouTube video URLs, not arbitrary URLs containing a video ID. */
+fun youtubeEmbedHtml(raw: String?): String? {
+    val uri = runCatching { java.net.URI(raw?.trim().orEmpty()) }.getOrNull() ?: return null
+    if (uri.scheme?.lowercase() !in setOf("http", "https") || uri.userInfo != null) return null
+    val host = uri.host?.lowercase() ?: return null
+    val path = uri.path.orEmpty().trimEnd('/')
+    val parts = path.split('/').filter { it.isNotEmpty() }
+    val id = when {
+        host in setOf("youtu.be", "www.youtu.be") && parts.size == 1 -> parts[0]
+        host in setOf("youtube.com", "www.youtube.com", "m.youtube.com", "music.youtube.com") -> when {
+            path == "/watch" -> uri.rawQuery.orEmpty().split('&')
+                .firstOrNull { it.startsWith("v=") }?.substringAfter('=')
+            parts.size == 2 && parts[0] in setOf("shorts", "live", "embed", "v") -> parts[1]
+            else -> null
+        }
+        host in setOf("youtube-nocookie.com", "www.youtube-nocookie.com") &&
+            parts.size == 2 && parts[0] == "embed" -> parts[1]
+        else -> null
+    } ?: return null
+    if (!Regex("[A-Za-z0-9_-]{11}").matches(id)) return null
+    return """<iframe width="640" height="360" src="https://www.youtube.com/embed/$id" title="YouTube video player" frameborder="0" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" referrerpolicy="strict-origin-when-cross-origin" allowfullscreen></iframe>"""
+}
+
+fun insertYoutubeEmbed(text: String, cursor: Int, html: String): EditorMutation {
+    val point = cursor.coerceIn(0, text.length)
+    val before = text.substring(0, point)
+    val after = text.substring(point)
+    val prefix = when {
+        before.isEmpty() || before.endsWith("\n\n") -> ""
+        before.endsWith("\n") -> "\n"
+        else -> "\n\n"
+    }
+    val suffix = when {
+        after.startsWith("\n\n") -> ""
+        after.startsWith("\n") -> "\n"
+        else -> "\n\n"
+    }
+    return insertInlineAtSelection(text, point, point, prefix + html + suffix)
+}

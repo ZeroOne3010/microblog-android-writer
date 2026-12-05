@@ -40,6 +40,10 @@ import java.time.format.DateTimeFormatter
 
 // Add new releases at the top.
 private val changelog = listOf(
+    "0.1.4" to listOf(
+        "Offer to embed pasted YouTube links",
+        "Fix excess space above the keyboard"
+    ),
     "0.1.3" to listOf(
         "Fix Micro.blog sign-in"
     ),

@@ -119,6 +119,8 @@ import io.github.zeroone3010.yablogwriter.ui.editor.prefixSelectedLines
 import io.github.zeroone3010.yablogwriter.ui.editor.markdownFromHtmlClipboard
 import io.github.zeroone3010.yablogwriter.ui.editor.removeAllMoreTags
 import io.github.zeroone3010.yablogwriter.ui.editor.replacePastedPlainTextWithMarkdown
+import io.github.zeroone3010.yablogwriter.ui.editor.youtubeEmbedHtml
+import io.github.zeroone3010.yablogwriter.ui.editor.insertYoutubeEmbed
 import io.github.zeroone3010.yablogwriter.ui.editor.wrapInCodeBlock
 import io.github.zeroone3010.yablogwriter.ui.editor.wrapSelectionWithMarkup
 
@@ -166,7 +168,61 @@ fun ComposeScreen(
     var focusModeEnabled by remember { mutableStateOf(false) }
     var focusEditorExpanded by remember { mutableStateOf(false) }
     var richPasteArmed by remember { mutableStateOf(false) }
-    val richPasteTextToolbar = rememberRichPasteTextToolbar { richPasteArmed = true }
+    var youtubePaste by remember(uiState.selectedDraft.id) { mutableStateOf<YoutubePasteRequest?>(null) }
+    fun offerYoutubeEmbed(value: TextFieldValue, clipboardText: String?, fromLinkButton: Boolean): Boolean {
+        if (!value.selection.collapsed || clipboardText == null) return false
+        val html = youtubeEmbedHtml(clipboardText) ?: return false
+        youtubePaste = YoutubePasteRequest(value, clipboardText, html, fromLinkButton)
+        return true
+    }
+    fun applyMutation(mutation: io.github.zeroone3010.yablogwriter.ui.editor.EditorMutation) {
+        editorValue = TextFieldValue(mutation.text, TextRange(mutation.selectionStart, mutation.selectionEnd))
+        vm.editBody(mutation.text)
+    }
+    val richPasteTextToolbar = rememberRichPasteTextToolbar {
+        val handled = offerYoutubeEmbed(editorValue, clipboardManager.getText()?.text, false)
+        richPasteArmed = !handled
+        handled
+    }
+
+    youtubePaste?.let { request ->
+        AlertDialog(
+            onDismissRequest = { youtubePaste = null },
+            title = { Text("Embed YouTube video?") },
+            text = { Text("Insert an embedded video player instead of the YouTube link?") },
+            confirmButton = {
+                TextButton(onClick = {
+                    youtubePaste = null
+                    if (editorValue.text == request.value.text) {
+                        applyMutation(insertYoutubeEmbed(editorValue.text, request.value.selection.start, request.html))
+                    }
+                }) { Text("Embed video") }
+            },
+            dismissButton = {
+                Row {
+                    TextButton(onClick = { youtubePaste = null }) { Text("Cancel") }
+                    TextButton(onClick = {
+                        youtubePaste = null
+                        if (editorValue.text == request.value.text) {
+                            if (request.fromLinkButton) {
+                                vm.requestLinkInsertion(
+                                    body = editorValue.text,
+                                    selectionStart = request.value.selection.start,
+                                    selectionEnd = request.value.selection.end,
+                                    clipboardText = request.url
+                                )
+                            } else {
+                                applyMutation(insertInlineAtSelection(
+                                    editorValue.text, request.value.selection.start,
+                                    request.value.selection.end, request.url
+                                ))
+                            }
+                        }
+                    }) { Text(if (request.fromLinkButton) "Insert link" else "Paste URL") }
+                }
+            }
+        )
+    }
 
     LaunchedEffect(focusModeEnabled) {
         onFocusModeChange(focusModeEnabled)
@@ -265,7 +321,10 @@ fun ComposeScreen(
                         showStickyFormattingToolbar = coordinates.positionInWindow().y < contentTopInWindow
                     }
                 ) {
-                    EditorFormattingToolbar(editorValue = editorValue, clipboardManager = clipboardManager, vm = vm) {
+                    EditorFormattingToolbar(
+                    editorValue = editorValue, clipboardManager = clipboardManager, vm = vm,
+                    onYoutubeLink = { offerYoutubeEmbed(editorValue, it, true) }
+                ) {
                         editorValue = it
                     }
                 }
@@ -297,8 +356,11 @@ fun ComposeScreen(
                         .fillMaxWidth()
                         .then(if (focusEditorExpanded) Modifier.height(0.dp).weight(1f) else Modifier)
                         .onPreviewKeyEvent { event ->
-                            if (event.isPasteShortcut()) richPasteArmed = true
-                            false
+                            if (event.isPasteShortcut()) {
+                                val handled = offerYoutubeEmbed(editorValue, clipboardManager.getText()?.text, false)
+                                richPasteArmed = !handled
+                                handled
+                            } else false
                         }
                         .animateContentSize(animationSpec = tween(100)),
                     minLines = 12,
@@ -497,7 +559,10 @@ fun ComposeScreen(
                     .align(Alignment.TopCenter)
                     .fillMaxWidth()
             ) {
-                EditorFormattingToolbar(editorValue = editorValue, clipboardManager = clipboardManager, vm = vm) {
+                EditorFormattingToolbar(
+                    editorValue = editorValue, clipboardManager = clipboardManager, vm = vm,
+                    onYoutubeLink = { offerYoutubeEmbed(editorValue, it, true) }
+                ) {
                     editorValue = it
                 }
             }
@@ -507,7 +572,7 @@ fun ComposeScreen(
 
 
 @Composable
-private fun rememberRichPasteTextToolbar(onPasteRequested: () -> Unit): TextToolbar {
+private fun rememberRichPasteTextToolbar(onPasteRequested: () -> Boolean): TextToolbar {
     val delegate = LocalTextToolbar.current
     val currentOnPasteRequested by rememberUpdatedState(onPasteRequested)
     return remember(delegate) {
@@ -527,8 +592,7 @@ private fun rememberRichPasteTextToolbar(onPasteRequested: () -> Unit): TextTool
                     onCopyRequested = onCopyRequested,
                     onPasteRequested = onPasteRequested?.let { paste ->
                         {
-                            currentOnPasteRequested()
-                            paste()
+                            if (currentOnPasteRequested()) delegate.hide() else paste()
                         }
                     },
                     onCutRequested = onCutRequested,
@@ -545,6 +609,13 @@ private fun rememberRichPasteTextToolbar(onPasteRequested: () -> Unit): TextTool
 
 private fun KeyEvent.isPasteShortcut(): Boolean =
     type == KeyEventType.KeyDown && ((isCtrlPressed && key == Key.V) || (isShiftPressed && key == Key.Insert))
+
+private data class YoutubePasteRequest(
+    val value: TextFieldValue,
+    val url: String,
+    val html: String,
+    val fromLinkButton: Boolean
+)
 
 private data class RichClipboardMarkdown(
     val plainText: String,
@@ -606,6 +677,7 @@ private fun EditorFormattingToolbar(
     editorValue: TextFieldValue,
     clipboardManager: androidx.compose.ui.platform.ClipboardManager,
     vm: AppViewModel,
+    onYoutubeLink: (String?) -> Boolean,
     onEditorValueChange: (TextFieldValue) -> Unit
 ) {
     Row(
@@ -648,6 +720,7 @@ private fun EditorFormattingToolbar(
             vm.editBody(mutation.text)
         }, label = { Text("I") })
         IconButton(onClick = {
+            if (onYoutubeLink(clipboardManager.getText()?.text)) return@IconButton
             val auto = autoLinkInsertionRequest(editorValue.text, editorValue.selection.start, editorValue.selection.end, clipboardManager.getText()?.text)
             if (auto != null) {
                 val mutation = insertLinkTemplate(editorValue.text, auto.first, auto.second)
